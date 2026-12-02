@@ -1,0 +1,15 @@
+# Lets `hyprpm add <repository-url>` build the plugin. hyprpm only looks for
+# this file at the repository root.
+
+[repository]
+name = "hyprland-tiny-liquid-glass"
+authors = ["Celeste Peláez"]
+
+[liquid-glass]
+description = "Liquid glass behind Hyprland windows"
+authors = ["Celeste Peláez"]
+output = "build/liquid-glass.so"
+build = [
+    "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release",
+    "cmake --build build -j",
+]
