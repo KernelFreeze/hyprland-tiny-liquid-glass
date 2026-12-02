@@ -1,18 +1,16 @@
 # rpkg template: Copr renders the {{{ }}} macros from the git checkout before
 # building the source RPM. To build locally, run `rpkg local` or `rpkg srpm`.
 
-# A plugin is tied to the exact Hyprland build it was compiled against, and
-# Hyprland refuses to load it otherwise. The release carries that version, so
-# a rebuild for a new Hyprland upgrades over the old package even when the
-# plugin itself did not change.
-%global hyprland_release %{?_hyprland_version:.hl%{_hyprland_version}}
-
 # Plugins are loaded with dlopen; nothing should depend on their sonames.
 %global __provides_exclude_from ^%{_libdir}/hyprland/.*\\.so$
 
 Name:           hyprland-tiny-liquid-glass
 Version:        0.1.0
-Release:        {{{ git rev-list --count HEAD }}}%{hyprland_release}%{?dist}
+# The release counts commits, so every commit is an upgrade. It can't carry
+# the Hyprland version: that is only known once hyprland-devel is installed,
+# and mock rejects a source RPM whose name changes when it is rebuilt in the
+# buildroot. A rebuild for a new Hyprland therefore needs a new commit.
+Release:        {{{ git rev-list --count HEAD }}}%{?dist}
 Summary:        Liquid glass behind Hyprland windows
 
 License:        MIT OR Apache-2.0
@@ -32,7 +30,8 @@ BuildRequires:  pkgconfig(pixman-1)
 BuildRequires:  pkgconfig(wayland-server)
 BuildRequires:  pkgconfig(xkbcommon)
 
-# Defined by hyprland-devel, so it is only known when the binary is built.
+# Hyprland refuses to load a plugin built against another Hyprland. The
+# version is defined by hyprland-devel, so it is only known in the buildroot.
 %{?_hyprland_version:Requires: hyprland = %{_hyprland_version}}
 
 %description

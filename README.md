@@ -183,10 +183,18 @@ Hyprland's own blur does.
 ## Packaging
 
 `hyprland-tiny-liquid-glass.spec` is an [rpkg](https://pagure.io/rpkg-util)
-template. Copr builds it straight from this repository, and `rpkg local`
-builds it on a machine with `hyprland-devel` installed. The release number
-counts commits and includes the Hyprland version the plugin was built
-against, so a rebuild for a new Hyprland is an upgrade.
+template. Copr builds it straight from this repository on every push, and
+`rpkg local` builds it on a machine with `hyprland-devel` installed.
+
+The release number is the number of commits. A package built for one
+Hyprland can't be rebuilt for the next under the same release, because dnf
+would not see it as an upgrade, so a new Hyprland needs a new commit, even an
+empty one:
+
+```sh
+git commit --allow-empty -m "Rebuild for Hyprland 0.58.0"
+git push
+```
 
 ## License
 
