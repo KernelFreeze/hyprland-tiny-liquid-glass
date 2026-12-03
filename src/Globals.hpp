@@ -28,6 +28,10 @@ namespace LiquidGlass {
         SP<Config::Values::CFloatValue>  rimWidth;
         SP<Config::Values::CFloatValue>  lightAngle;
         SP<Config::Values::CFloatValue>  fresnel;
+        SP<Config::Values::CStringValue> layerNamespace;
+        SP<Config::Values::CFloatValue>  layerAlphaThreshold;
+        SP<Config::Values::CFloatValue>  layerBezelWidth;
+        SP<Config::Values::CFloatValue>  layerThickness;
     };
 
     inline SConfig config;

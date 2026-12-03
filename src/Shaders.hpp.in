@@ -7,4 +7,5 @@ namespace LiquidGlass::Shaders {
     inline constexpr const char* KAWASE_VERT      = R"glsl(@KAWASE_VERT@)glsl";
     inline constexpr const char* KAWASE_DOWN_FRAG = R"glsl(@KAWASE_DOWN_FRAG@)glsl";
     inline constexpr const char* KAWASE_UP_FRAG   = R"glsl(@KAWASE_UP_FRAG@)glsl";
+    inline constexpr const char* MASK_FRAG        = R"glsl(@MASK_FRAG@)glsl";
 }

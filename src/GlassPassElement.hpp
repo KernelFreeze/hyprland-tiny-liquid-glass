@@ -5,7 +5,7 @@
 #include "GlassTypes.hpp"
 
 namespace LiquidGlass {
-    // Draws the glass behind one window.
+    // Draws one glass: behind a window, a protocol pane or a layer.
     //
     // It reads the framebuffer beneath it, so it reports live blur, which
     // keeps Hyprland from culling what lies under it. The plugin widens the

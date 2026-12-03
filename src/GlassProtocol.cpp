@@ -14,6 +14,7 @@
 #include <hyprland/src/render/pass/Pass.hpp>
 #include <hyprland/src/render/pass/SurfacePassElement.hpp>
 
+#include "GlassLayers.hpp"
 #include "GlassPassElement.hpp"
 #include "Globals.hpp"
 
@@ -260,8 +261,6 @@ void LiquidGlass::collectProtocolAreas(PHLMONITOR monitor, std::vector<SGlassAre
 }
 
 namespace {
-    using FRenderPassAdd = void (*)(Render::CRenderPass*, UP<IPassElement>&&);
-
     CFunctionHook* g_renderPassAddHook = nullptr;
 
     // Queues the panes of the surface an element draws, right before it.
@@ -327,8 +326,12 @@ namespace {
     void hkRenderPassAdd(Render::CRenderPass* pass, UP<IPassElement>&& element) {
         const auto add = rc<FRenderPassAdd>(g_renderPassAddHook->m_original);
 
-        if (element && element->type() == EK_SURFACE && g_protocol && !g_protocol->m_glasses.empty() && config.enabled->value())
-            queuePanes(pass, *sc<CSurfacePassElement*>(element.get()), add);
+        if (element && element->type() == EK_SURFACE && config.enabled->value()) {
+            auto& surface = *sc<CSurfacePassElement*>(element.get());
+            if (g_protocol && !g_protocol->m_glasses.empty())
+                queuePanes(pass, surface, add);
+            queueLayerGlass(pass, surface, add);
+        }
 
         add(pass, std::move(element));
     }

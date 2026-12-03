@@ -4,6 +4,7 @@
 #include <hyprland/src/output/Monitor.hpp>
 #include <hyprland/src/render/Renderer.hpp>
 
+#include "GlassLayers.hpp"
 #include "Globals.hpp"
 
 using namespace LiquidGlass;
@@ -32,13 +33,15 @@ void LiquidGlass::expandGlassDamage(PHLMONITOR monitor) {
     if (!monitor || !config.enabled->value() || !monitor->m_damage.hasChanged())
         return;
 
+    CRegion damage = monitor->m_damage.getBufferDamage(1);
+    expandLayerGlassDamage(monitor, damage);
+
     std::vector<SGlassArea> areas;
     collectDecorationAreas(monitor, areas);
     collectProtocolAreas(monitor, areas);
     if (areas.empty())
         return;
 
-    CRegion           damage = monitor->m_damage.getBufferDamage(1);
     std::vector<bool> expanded(areas.size(), false);
 
     // Damaging one glass in full can bring the next one within reach, so

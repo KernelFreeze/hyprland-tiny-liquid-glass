@@ -96,6 +96,10 @@ table says otherwise.
 | `rim_width` | `2.5` | Width of the light on the edge. |
 | `light_angle` | `225` | Direction toward the light in degrees, y down; 225 is the top left. |
 | `fresnel` | `0.3` | Reflection that grows toward the rim, from 0 to 1. |
+| `layer_namespace` | empty | Regular expression searched in layer namespaces; empty matches none. See [Glass beneath layers](#glass-beneath-layers). |
+| `layer_alpha_threshold` | `0.5` | Alpha from which a layer's pixels get glass beneath them. |
+| `layer_bezel_width` | `-1` | `bezel_width` for layers; negative uses `bezel_width`. |
+| `layer_thickness` | `-1` | `thickness` for layers; negative uses `thickness`. |
 
 The glass has its own blur and ignores `decoration.blur`, so Hyprland's noise,
 contrast and brightness don't apply to it. More blur passes make it frosted.
@@ -161,6 +165,36 @@ Panes added before any `set_style` use the style from the configuration
 above. A window whose surface has panes gets them instead of the glass behind
 its whole window, even if its class matches `match_class`.
 
+## Glass beneath layers
+
+Shells that don't speak the protocol can still get glass beneath their layer
+surfaces. Set `layer_namespace` to match the layers, and the glass covers
+wherever a layer's alpha reaches `layer_alpha_threshold`, the way Hyprland's
+`ignore_alpha` limits its blur. The shape can be anything the layer draws,
+which suits shells that draw their panels as one layer with organic shapes.
+For example, for [Caelestia](https://github.com/caelestia-dots/shell):
+
+```lua
+hl.config({
+    plugin = {
+        liquid_glass = {
+            layer_namespace = "^caelestia-drawers$",
+            layer_alpha_threshold = 0.4,
+            layer_bezel_width = 14,
+            layer_thickness = 40,
+        },
+    },
+})
+```
+
+The layer still draws itself over the glass, so its background has to be
+translucent for the glass to show, and the threshold has to stay below the
+background's alpha. In Caelestia that alpha is `appearance.transparency.base`
+in `shell.json`.
+
+The plugin turns off Hyprland's blur on the layers it puts glass beneath, even
+when a layer rule or the shell itself turns it on.
+
 ## How it works
 
 Each window gets a decoration in Hyprland's bottom decoration layer, which is
@@ -178,6 +212,14 @@ Panes asked for through the protocol are drawn by the same element. The
 plugin hooks `CRenderPass::add`, through which every surface enters the
 frame, and adds a surface's panes right before the surface itself.
 
+Glass beneath a layer is drawn by the same element, with a different shape.
+The layer's alpha is thresholded into a mask and blurred by a Gaussian half
+the rim's width. Across a straight edge, the blurred mask is the Gaussian's
+cumulative distribution of the distance from the edge, so the shader inverts
+it to place each pixel on the rim, and takes the rim's slope from its
+gradient. Corners and joins between shapes come out curved instead of
+creased. The mask is rebuilt when the layer commits.
+
 The element reports itself as live blur, which keeps Hyprland from culling
 what lies beneath it. Before each frame, the plugin checks the monitor's
 pending damage, grown the way Hyprland grows damage near anything with live
@@ -185,6 +227,16 @@ blur: if it touches a glass or the area its blur reads, the whole box plus
 that area is damaged, so the glass is redrawn from a backdrop that was redrawn
 first. If a glass is still drawn over partial damage, it is redrawn in full in
 the next frame.
+
+Layers are handled differently, because a layer often covers the whole
+screen and redrawing all of it for every change nearby would cost every
+frame. The glass keeps a copy of what lies beneath the layer and, each frame,
+copies in what was redrawn; the rest has not changed, or it would have been
+damaged. Glass then only needs redrawing where it can see a change: within
+`thickness` plus the blur's reach of it, or within the rim's width for a
+change to the layer itself. If a frame changes what lies beneath the glass
+without drawing it, for example while a fullscreen window hides the layer,
+the copy is refreshed in full the next time.
 
 The shaders are plain GLSL ES 3.0 files, embedded into the plugin at
 configure time.
@@ -200,6 +252,9 @@ configure time.
   it changed.
 - The glass is not drawn into window snapshots, so it disappears during a
   window's closing animation.
+- Glass beneath layers ignores buffer transforms and viewport crops, covers
+  only the layer's own surface and not its popups or subsurfaces, and needs
+  a layer whose buffer is not an external-only texture.
 - Monitor transforms, HDR and wide color gamut output are untested.
 - Unloading the plugin destroys the glass objects of every client. A client
   that sends a request to one afterwards is disconnected with a protocol

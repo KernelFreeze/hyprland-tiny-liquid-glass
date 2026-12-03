@@ -7,6 +7,8 @@
 #include <hyprland/src/helpers/Color.hpp>
 #include <hyprland/src/render/Framebuffer.hpp>
 
+#include "GlassDamage.hpp"
+
 namespace LiquidGlass {
     // The blur chain of one glass: level 0 is the size of the captured
     // backdrop, and each further level is half the previous one. Kept per
@@ -58,6 +60,47 @@ namespace LiquidGlass {
     // backdrop depends on source pixels up to this distance away.
     int blurReach(const SBlurParams& blur);
 
+    // What glass shaped by a layer keeps between frames. Dropping the last
+    // reference frees GL objects, so it must happen with the EGL context
+    // current.
+    struct SLayerGlassState {
+        // The layer's alpha as a mask, at half the layer's buffer size, and
+        // the mask blurred into the field the rim is shaped by.
+        SP<Render::IFramebuffer> mask;
+        SGlassBuffers            maskBlur;
+        SP<Render::ITexture>     height;
+        // Set when the layer commits; the mask is rebuilt on the next draw.
+        bool  maskDirty = true;
+        float maskThreshold = -1.F;
+        float maskSigma     = -1.F;
+
+        // What lies beneath the layer on its monitor, the size of the render
+        // target. Each frame copies in the part that was redrawn, and the
+        // rest is still current: what was not damaged did not change. So
+        // the glass can refract from anywhere without the whole layer being
+        // redrawn, which for a layer covering the screen would be every
+        // frame.
+        SP<Render::IFramebuffer> backdrop;
+        // Whether every pixel of the backdrop within the glass's reach is
+        // current. False until a frame redraws all of them, and again after
+        // a frame that changed something there without drawing the glass.
+        bool backdropValid     = false;
+        bool backdropRequested = false;
+
+        // Monitor, device pixels: the layer's box, and how far beyond it the
+        // glass reads the backdrop.
+        PHLMONITORREF monitor;
+        SGlassArea    area;
+        // How far a change spreads in the glass, in device pixels: a pixel
+        // depends on the backdrop within `area.reach` and on the layer's
+        // alpha within the rim's width.
+        int spread = 0;
+        // Whether the frame being rendered should draw the glass, and whether
+        // it did.
+        bool expectDraw = false;
+        bool drawn      = false;
+    };
+
     // Everything one glass draw needs, captured when the glass is queued so
     // the pass element does not reach back into the window or surface.
     struct SGlassDrawData {
@@ -68,5 +111,12 @@ namespace LiquidGlass {
         float                alpha = 1.F;
         SGlassStyle          style;
         SP<SGlassBuffers>    buffers;
+
+        // For glass shaped by a layer: the layer's texture, whose alpha is
+        // the shape, and its state.
+        SP<Render::ITexture>     shapeTexture;
+        SP<SLayerGlassState>     layer;
+        // How far beyond `box` the glass reads, in logical pixels.
+        float margin = 0.F;
     };
 }

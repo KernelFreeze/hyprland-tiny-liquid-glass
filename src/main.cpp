@@ -13,6 +13,7 @@
 
 #include "GlassDamage.hpp"
 #include "GlassDecoration.hpp"
+#include "GlassLayers.hpp"
 #include "GlassProtocol.hpp"
 #include "GlassRenderer.hpp"
 #include "Globals.hpp"
@@ -64,10 +65,17 @@ static void registerConfig() {
     config.lightAngle  = makeShared<CFloatValue>("plugin:liquid_glass:light_angle", "Direction toward the light in degrees, y down: 225 is the top left", 225.F);
     config.fresnel     = makeShared<CFloatValue>("plugin:liquid_glass:fresnel", "Reflection that grows toward the rim, from 0 to 1", 0.3F,
                                                  SFloatValueOptions{.min = 0.F, .max = 1.F});
+    config.layerNamespace = makeShared<CStringValue>("plugin:liquid_glass:layer_namespace", "Regular expression matched against layer namespaces; empty matches none", "",
+                                                     SStringValueOptions{.validator = validateRegex});
+    config.layerAlphaThreshold = makeShared<CFloatValue>("plugin:liquid_glass:layer_alpha_threshold", "Alpha from which a layer's pixels get glass beneath them", 0.5F,
+                                                         SFloatValueOptions{.min = 0.F, .max = 1.F});
+    config.layerBezelWidth = makeShared<CFloatValue>("plugin:liquid_glass:layer_bezel_width", "bezel_width for layers; negative uses bezel_width", -1.F);
+    config.layerThickness  = makeShared<CFloatValue>("plugin:liquid_glass:layer_thickness", "thickness for layers; negative uses thickness", -1.F);
 
     for (const auto& value : std::initializer_list<SP<IValue>>{config.enabled, config.matchClass, config.blurSize, config.blurPasses, config.bezelWidth, config.bezelProfile, config.thickness, config.ior,
                                                                  config.dispersion, config.saturation, config.tint, config.rimStrength, config.rimWidth, config.lightAngle,
-                                                                 config.fresnel}) {
+                                                                 config.fresnel, config.layerNamespace, config.layerAlphaThreshold,
+                                                                 config.layerBezelWidth, config.layerThickness}) {
         HyprlandAPI::addConfigValueV2(PHANDLE, value);
     }
 }
@@ -120,5 +128,6 @@ APICALL EXPORT void PLUGIN_EXIT() {
     }
 
     Render::GL::g_pHyprOpenGL->makeEGLCurrent();
+    destroyLayerGlass();
     destroyRenderer();
 }

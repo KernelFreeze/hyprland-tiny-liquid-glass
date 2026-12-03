@@ -20,5 +20,7 @@ bool CGlassPassElement::needsPrecomputeBlur(Render::CRenderContext& ctx) {
 }
 
 std::optional<CBox> CGlassPassElement::boundingBox(Render::CRenderContext& ctx) {
-    return m_data.box;
+    // Glass shaped by a layer copies the backdrop around it as well, so it
+    // has to be drawn whenever that area is damaged.
+    return m_data.box.copy().expand(m_data.margin);
 }

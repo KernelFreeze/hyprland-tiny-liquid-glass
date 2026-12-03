@@ -23,6 +23,7 @@ set(SHADER_FILES
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/kawase.vert
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/kawase_down.frag
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/kawase_up.frag
+    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/mask.frag
 )
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${SHADER_FILES})
 file(READ shaders/glass.vert GLASS_VERT)
@@ -30,6 +31,7 @@ file(READ shaders/glass.frag GLASS_FRAG)
 file(READ shaders/kawase.vert KAWASE_VERT)
 file(READ shaders/kawase_down.frag KAWASE_DOWN_FRAG)
 file(READ shaders/kawase_up.frag KAWASE_UP_FRAG)
+file(READ shaders/mask.frag MASK_FRAG)
 configure_file(src/Shaders.hpp.in ${CMAKE_CURRENT_BINARY_DIR}/generated/Shaders.hpp @ONLY)
 
 # Server-side bindings for the glass protocol.
@@ -47,6 +49,7 @@ add_library(liquid-glass SHARED
     src/main.cpp
     src/GlassDamage.cpp
     src/GlassDecoration.cpp
+    src/GlassLayers.cpp
     src/GlassPassElement.cpp
     src/GlassProtocol.cpp
     src/GlassRenderer.cpp
