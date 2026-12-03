@@ -21,6 +21,7 @@ Source:         {{{ git_dir_pack }}}
 BuildRequires:  cmake >= 3.27
 BuildRequires:  gcc-c++
 BuildRequires:  hyprland-devel
+BuildRequires:  pkgconfig(hyprwayland-scanner)
 BuildRequires:  pkgconfig(hyprland)
 BuildRequires:  pkgconfig(libdrm)
 BuildRequires:  pkgconfig(libinput)
@@ -38,7 +39,8 @@ BuildRequires:  pkgconfig(xkbcommon)
 A Hyprland plugin that draws liquid glass behind windows chosen by class: the
 backdrop is blurred, refracted through a curved rim and lit along the edge.
 Applications need no changes; the glass shows through wherever a window is
-translucent.
+translucent. Applications can also ask for glass beneath parts of their
+surfaces through the tiny-liquid-glass-v1 Wayland protocol.
 
 %prep
 {{{ git_dir_setup_macro }}}

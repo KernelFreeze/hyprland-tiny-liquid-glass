@@ -15,10 +15,6 @@ namespace LiquidGlass {
     // expandGlassDamage().
     void renderGlass(Render::CRenderContext& ctx, const SGlassDrawData& data);
 
-    // How far, in device pixels, the blur reaches: a pixel of the blurred
-    // backdrop depends on source pixels up to this distance away.
-    int blurReach();
-
     // Frees the GL objects the renderer created. Call with the EGL context
     // current, before the plugin is unloaded.
     void destroyRenderer();

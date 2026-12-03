@@ -1,8 +1,8 @@
 #pragma once
 
-
 #include <hyprland/src/render/decorations/IHyprWindowDecoration.hpp>
 
+#include "GlassDamage.hpp"
 #include "GlassTypes.hpp"
 
 namespace LiquidGlass {
@@ -12,6 +12,9 @@ namespace LiquidGlass {
     // Every window gets one; it draws only while the window's class matches
     // `plugin:liquid_glass:match_class`, so changing the pattern takes effect
     // without reopening windows. It reserves no space around the window.
+    //
+    // A window whose surface has panes of its own through the glass protocol
+    // gets those instead.
     class CGlassDecoration : public IHyprWindowDecoration {
       public:
         explicit CGlassDecoration(PHLWINDOW window);
@@ -36,25 +39,15 @@ namespace LiquidGlass {
 
         // Where the glass was last drawn, for expandGlassDamage().
         PHLMONITORREF m_lastMonitor;
-        CBox          m_lastDeviceBox;
+        SGlassArea    m_lastArea;
 
-        friend void expandGlassDamage(PHLMONITOR monitor);
+        friend void collectDecorationAreas(PHLMONITOR monitor, std::vector<SGlassArea>& out);
     };
 
     // Whether windows with this class get glass, by the configured pattern.
     bool classMatches(const std::string& appID);
 
-    // Remembers a decoration so expandGlassDamage() can find it. Expired
+    // Remembers a decoration so collectDecorationAreas() can find it. Expired
     // entries are dropped as they are found.
     void trackDecoration(WP<CGlassDecoration> decoration);
-
-    // Widens the monitor's pending damage before a frame is rendered.
-    //
-    // A glass depends on everything within the blur's reach of its box, but
-    // Hyprland only redraws what was damaged. When pending damage touches
-    // that area, the whole box plus the reach is damaged, so the glass is
-    // redrawn in full and everything its blur reads has been redrawn first.
-    // This costs a full redraw of the window's area whenever its content
-    // changes.
-    void expandGlassDamage(PHLMONITOR monitor);
 }

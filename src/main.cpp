@@ -11,7 +11,9 @@
 #include <hyprland/src/render/OpenGL.hpp>
 #include <hyprland/src/render/Renderer.hpp>
 
+#include "GlassDamage.hpp"
 #include "GlassDecoration.hpp"
+#include "GlassProtocol.hpp"
 #include "GlassRenderer.hpp"
 #include "Globals.hpp"
 
@@ -90,6 +92,13 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
     static auto onOpen      = Event::bus()->m_events.window.open.listen([](PHLWINDOW window) { addDecoration(window); });
     static auto onPreRender = Event::bus()->m_events.render.pre.listen([](PHLMONITOR monitor) { expandGlassDamage(monitor); });
 
+    // Without the hook, the protocol would accept panes and never draw them.
+    if (hookRenderPass())
+        g_protocol = makeUnique<CGlassProtocol>(&tiny_liquid_glass_manager_v1_interface, 1, "TinyLiquidGlass");
+    else
+        HyprlandAPI::addNotification(PHANDLE, "[liquid-glass] Could not hook the renderer; glass requested by applications is disabled", CHyprColor{1.0, 0.6, 0.2, 1.0},
+                                     5000);
+
     for (const auto& window : Desktop::windowState()->windows()) {
         if (window->isHidden() || !validMapped(window))
             continue;
@@ -103,6 +112,12 @@ APICALL EXPORT void PLUGIN_EXIT() {
     // Pass elements queued for the next frame hold pointers into this
     // library's code.
     g_pHyprRenderer->context().m_pass.removeAllOfType("CLiquidGlassPassElement");
+    cancelPendingRedamage();
+
+    if (g_protocol) {
+        g_protocol->destroyAllResources();
+        g_protocol.reset();
+    }
 
     Render::GL::g_pHyprOpenGL->makeEGLCurrent();
     destroyRenderer();

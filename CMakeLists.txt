@@ -32,11 +32,25 @@ file(READ shaders/kawase_down.frag KAWASE_DOWN_FRAG)
 file(READ shaders/kawase_up.frag KAWASE_UP_FRAG)
 configure_file(src/Shaders.hpp.in ${CMAKE_CURRENT_BINARY_DIR}/generated/Shaders.hpp @ONLY)
 
+# Server-side bindings for the glass protocol.
+find_program(HYPRWAYLAND_SCANNER hyprwayland-scanner REQUIRED)
+set(PROTOCOL_XML ${CMAKE_CURRENT_SOURCE_DIR}/protocols/tiny-liquid-glass-v1.xml)
+set(PROTOCOL_OUT ${CMAKE_CURRENT_BINARY_DIR}/generated/tiny-liquid-glass-v1.cpp ${CMAKE_CURRENT_BINARY_DIR}/generated/tiny-liquid-glass-v1.hpp)
+add_custom_command(
+    OUTPUT ${PROTOCOL_OUT}
+    COMMAND ${HYPRWAYLAND_SCANNER} ${PROTOCOL_XML} ${CMAKE_CURRENT_BINARY_DIR}/generated
+    DEPENDS ${PROTOCOL_XML}
+    COMMENT "Generating the glass protocol bindings"
+)
+
 add_library(liquid-glass SHARED
     src/main.cpp
+    src/GlassDamage.cpp
     src/GlassDecoration.cpp
     src/GlassPassElement.cpp
+    src/GlassProtocol.cpp
     src/GlassRenderer.cpp
+    ${PROTOCOL_OUT}
 )
 target_include_directories(liquid-glass PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 

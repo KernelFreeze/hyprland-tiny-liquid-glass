@@ -12,6 +12,7 @@
 #include <hyprland/src/render/Renderer.hpp>
 
 #include "GlassPassElement.hpp"
+#include "GlassProtocol.hpp"
 #include "GlassRenderer.hpp"
 #include "Globals.hpp"
 
@@ -66,6 +67,10 @@ void CGlassDecoration::draw(Render::CRenderContext& ctx, PHLMONITOR monitor, flo
     if (!window->m_ruleApplicator->decorate().valueOrDefault())
         return;
 
+    // The client asked for glass on parts of the window itself.
+    if (surfaceHasGlass(window->wlSurface()->resource()))
+        return;
+
     // A snapshot renders the window alone into an empty buffer, for example
     // for its closing animation. There is no backdrop to refract there, and
     // drawing anyway would bake a dark slab into the snapshot.
@@ -78,18 +83,22 @@ void CGlassDecoration::draw(Render::CRenderContext& ctx, PHLMONITOR monitor, flo
     box.translate(presentation.workspaceOffset + presentation.floatingOffset - monitor->m_position);
     m_lastBox = CBox{pos, size}.translate(presentation.floatingOffset);
 
-    m_lastMonitor   = monitor;
-    m_lastDeviceBox = box.copy().scale(monitor->m_scale).round();
+    const float rounding = window->presentation().rounding();
+    const auto  style    = configStyle();
+
+    m_lastMonitor = monitor;
+    m_lastArea    = {
+           .box   = box.copy().scale(monitor->m_scale).round(),
+           .reach = blurReach(blurParams(style, monitor->m_scale)),
+    };
 
     g_pHyprRenderer->addPassElement(ctx,
                                     makeUnique<CGlassPassElement>(SGlassDrawData{
-                                        .window        = window,
-                                        .box           = box,
-                                        .rounding      = window->presentation().rounding(),
-                                        .roundingPower = window->presentation().roundingPower(),
-                                        .alpha         = a,
-                                        .presentation  = presentation,
-                                        .buffers       = m_buffers,
+                                        .box     = box,
+                                        .radii   = {rounding, rounding, rounding, rounding},
+                                        .alpha   = a,
+                                        .style   = style,
+                                        .buffers = m_buffers,
                                     }));
 }
 
@@ -126,31 +135,20 @@ void LiquidGlass::trackDecoration(WP<CGlassDecoration> decoration) {
     g_decorations.emplace_back(std::move(decoration));
 }
 
-void LiquidGlass::expandGlassDamage(PHLMONITOR monitor) {
+void LiquidGlass::collectDecorationAreas(PHLMONITOR monitor, std::vector<SGlassArea>& out) {
     std::erase_if(g_decorations, [](const auto& d) { return d.expired(); });
-    if (!monitor || !config.enabled->value() || !monitor->m_damage.hasChanged())
-        return;
-
-    const auto pending = monitor->m_damage.getBufferDamage(1);
-    const auto reach   = blurReach();
 
     for (const auto& weak : g_decorations) {
         const auto deco = weak.lock();
         if (!deco || deco->m_lastMonitor.lock() != monitor)
             continue;
 
-        // Visibility has to come from the window, not from when the glass
-        // was last drawn: Hyprland renders no frames while nothing is damaged,
-        // so a glass on a still screen goes undrawn for as long as it stays
-        // still. Skipping it then would let the first damage near it redraw
-        // only a strip of the glass, refracted from a backdrop that Hyprland
-        // copied around that strip alone.
         const auto window = deco->m_window.lock();
         if (!validMapped(window) || window->isHidden() || !window->m_workspace || !window->m_workspace->visible())
             continue;
+        if (!classMatches(window->metadata().appID()) || surfaceHasGlass(window->wlSurface()->resource()))
+            continue;
 
-        const auto area = deco->m_lastDeviceBox.copy().expand(reach).round();
-        if (!pending.copy().intersect(area).empty())
-            monitor->m_damage.damage(area);
+        out.push_back(deco->m_lastArea);
     }
 }

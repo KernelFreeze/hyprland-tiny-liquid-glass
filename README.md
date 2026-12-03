@@ -5,7 +5,9 @@ blurred, refracted through a curved rim and lit along the edge.
 
 Applications need no changes. The plugin picks windows by class and draws the
 glass under their surface, so it shows through wherever the window is
-translucent.
+translucent. Applications that want glass under parts of their surface, such
+as a bar or a menu, can ask for it through a Wayland protocol; see
+[Glass for applications](#glass-for-applications).
 
 ## Requirements
 
@@ -13,7 +15,8 @@ translucent.
   has to be rebuilt for every Hyprland update, and it refuses to load into a
   Hyprland other than the one it was built against.
 - To build it yourself: Hyprland's development headers (`pkg-config hyprland`
-  must succeed), CMake 3.27 or later and a C++23 compiler.
+  must succeed), `hyprwayland-scanner`, CMake 3.27 or later and a C++23
+  compiler.
 
 ## Installing
 
@@ -78,7 +81,7 @@ table says otherwise.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `enabled` | `true` | Draw glass at all. |
+| `enabled` | `true` | Draw glass at all, including glass applications ask for. |
 | `match_class` | `^(kitty)$` | Regular expression searched in the window class. |
 | `blur_size` | `2` | Spread of each blur pass, in device pixels. |
 | `blur_passes` | `2` | Number of blur passes, 1 to 8; each doubles the blur's reach. |
@@ -136,6 +139,28 @@ The window's own background should be mostly transparent, for example
 `background_opacity 0.2` in `kitty.conf`; the glass's `tint` keeps text
 readable.
 
+## Glass for applications
+
+The plugin offers the `tiny_liquid_glass_manager_v1` global, described in
+[`protocols/tiny-liquid-glass-v1.xml`](protocols/tiny-liquid-glass-v1.xml). A
+client gets a glass object for one of its `wl_surface`s and sends it a list of
+panes: rounded rectangles in surface-local coordinates, each with its own
+style (blur, rim, refraction, tint, light). The list is double-buffered and
+applied on the surface's next commit, so the panes move with the frame that
+drew them. The plugin draws the panes beneath the surface, whatever its role:
+layer surfaces, toplevels, popups and subsurfaces alike.
+
+The client never sees the pixels behind its surface. Every value it sends is
+clamped (blur sigma to 64, lengths to 512, at most 64 panes per surface), and
+the protocol has no events, so a client cannot learn whether the glass is
+drawn. Sandboxed clients, such as Flatpak applications, don't see the global
+at all: Hyprland hides globals it doesn't know from clients of a security
+context. Turning `enabled` off stops drawing it everywhere.
+
+Panes added before any `set_style` use the style from the configuration
+above. A window whose surface has panes gets them instead of the glass behind
+its whole window, even if its class matches `match_class`.
+
 ## How it works
 
 Each window gets a decoration in Hyprland's bottom decoration layer, which is
@@ -149,11 +174,17 @@ decoration adds a render pass element that:
    refracts that blur through the rim and adds the tint, Fresnel reflection
    and edge light.
 
+Panes asked for through the protocol are drawn by the same element. The
+plugin hooks `CRenderPass::add`, through which every surface enters the
+frame, and adds a surface's panes right before the surface itself.
+
 The element reports itself as live blur, which keeps Hyprland from culling
 what lies beneath it. Before each frame, the plugin checks the monitor's
-pending damage: if it touches a glass or the area its blur reads, the whole
-box plus that area is damaged, so the glass is redrawn from a backdrop that
-was redrawn first.
+pending damage, grown the way Hyprland grows damage near anything with live
+blur: if it touches a glass or the area its blur reads, the whole box plus
+that area is damaged, so the glass is redrawn from a backdrop that was redrawn
+first. If a glass is still drawn over partial damage, it is redrawn in full in
+the next frame.
 
 The shaders are plain GLSL ES 3.0 files, embedded into the plugin at
 configure time.
@@ -170,11 +201,17 @@ configure time.
 - The glass is not drawn into window snapshots, so it disappears during a
   window's closing animation.
 - Monitor transforms, HDR and wide color gamut output are untested.
+- Unloading the plugin destroys the glass objects of every client. A client
+  that sends a request to one afterwards is disconnected with a protocol
+  error.
+- A window shared on its own is drawn without the glass behind its whole
+  window, but with the panes it asked for, which then refract the empty
+  buffer the window is drawn into.
 
 ## Screen sharing
 
-The glass samples only what is beneath its window, plus the blur's reach
-around it. It is never drawn when a single window is shared, because Hyprland
+The glass samples only what is beneath its window or pane, plus the blur's
+reach around it. It is never drawn when a single window is shared, because Hyprland
 renders shared windows without decorations. When a whole output is shared,
 windows marked `no_screen_share` are covered after compositing, so a glass
 next to one can still show a blurred trace of it within the blur's reach, as

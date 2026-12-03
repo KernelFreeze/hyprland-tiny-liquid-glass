@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="tiny_liquid_glass_v1">
+  <copyright>
+    Copyright 2026 Celeste Peláez
+
+    Licensed under either of the Apache License, Version 2.0 or the MIT
+    license, at your option.
+  </copyright>
+
+  <description summary="liquid glass beneath parts of a surface">
+    This protocol lets a client ask the compositor to draw liquid glass
+    beneath parts of a surface: the content behind the surface is blurred,
+    refracted through a curved rim and lit along the edge. The glass shows
+    through wherever the surface itself is translucent.
+
+    The client describes the glass as a list of panes, rounded rectangles in
+    surface-local coordinates. It never receives the pixels behind its
+    surface; everything is drawn by the compositor.
+
+    The compositor may clamp any value it receives to limits of its own, and
+    may stop drawing glass at any time, for example when the user turns it
+    off. The protocol has no events, so the client is not told.
+  </description>
+
+  <interface name="tiny_liquid_glass_manager_v1" version="1">
+    <description summary="creates glass objects for surfaces">
+      A global that hands out a glass object per surface.
+    </description>
+
+    <enum name="error">
+      <entry name="glass_exists" value="0"
+             summary="the surface already has a glass object"/>
+    </enum>
+
+    <request name="destroy" type="destructor">
+      <description summary="destroy the manager">
+        Destroys the manager. Glass objects created from it are unaffected.
+      </description>
+    </request>
+
+    <request name="get_glass">
+      <description summary="create a glass object for a surface">
+        Creates a glass object for the surface. The surface starts with no
+        panes. A surface can have only one glass object at a time; asking for
+        a second one is the glass_exists protocol error.
+      </description>
+      <arg name="id" type="new_id" interface="tiny_liquid_glass_surface_v1"/>
+      <arg name="surface" type="object" interface="wl_surface"/>
+    </request>
+  </interface>
+
+  <interface name="tiny_liquid_glass_surface_v1" version="1">
+    <description summary="the glass panes of one surface">
+      The panes drawn beneath one surface.
+
+      The pane list is double-buffered state, applied on the next
+      wl_surface.commit. To change it, the client sends the whole new list:
+      clear, then one add_pane per pane. A commit with none of those requests
+      since the previous commit leaves the panes as they are.
+
+      Panes are drawn in the order they were added, all beneath the surface.
+      A pane is clipped to the surface's bounds, and follows the surface as
+      it moves and resizes.
+
+      If the wl_surface is destroyed, the glass object becomes inert and its
+      requests are ignored.
+    </description>
+
+    <enum name="error">
+      <entry name="invalid_pane" value="0"
+             summary="a pane has a negative size or a negative corner radius"/>
+      <entry name="too_many_panes" value="1"
+             summary="the pending list holds more panes than the compositor accepts"/>
+    </enum>
+
+    <request name="destroy" type="destructor">
+      <description summary="remove the glass">
+        Destroys the glass object. Its panes are removed with the next
+        wl_surface.commit.
+      </description>
+    </request>
+
+    <request name="clear">
+      <description summary="empty the pending pane list">
+        Empties the pending pane list. Committing right after a clear removes
+        all panes.
+      </description>
+    </request>
+
+    <request name="set_style">
+      <description summary="set the look of the panes added after it">
+        Sets how the panes added after this request look, until the next
+        set_style. Panes added before any set_style use the compositor's
+        defaults. The style is not double-buffered: it is captured by each
+        add_pane.
+
+        Lengths are in surface-local coordinates.
+      </description>
+      <arg name="blur_sigma" type="fixed"
+           summary="gaussian sigma of the frost, as in CSS blur()"/>
+      <arg name="bezel_width" type="fixed"
+           summary="width of the curved rim; the inside of the rim is flat"/>
+      <arg name="bezel_profile" type="fixed"
+           summary="superellipse exponent of the rim's profile; 2 is a quarter circle"/>
+      <arg name="thickness" type="fixed"
+           summary="refraction strength, as a length"/>
+      <arg name="ior" type="fixed"
+           summary="index of refraction, at least 1"/>
+      <arg name="dispersion" type="fixed"
+           summary="index of refraction offset between color channels"/>
+      <arg name="saturation" type="fixed"
+           summary="saturation of the backdrop; 1 leaves it unchanged"/>
+      <arg name="tint" type="uint"
+           summary="color mixed into the backdrop, as 0xRRGGBBAA; the alpha is the mix amount"/>
+      <arg name="rim_strength" type="fixed"
+           summary="brightness of the light caught on the edge"/>
+      <arg name="rim_width" type="fixed"
+           summary="width of the light caught on the edge"/>
+      <arg name="light_angle" type="fixed"
+           summary="direction toward the light in degrees, y down; 225 is the top left"/>
+      <arg name="fresnel" type="fixed"
+           summary="reflection that grows toward the rim, from 0 to 1"/>
+    </request>
+
+    <request name="add_pane">
+      <description summary="append a pane to the pending list">
+        Appends a rounded rectangle to the pending pane list, with the style
+        set by the last set_style. A negative width, height or radius is the
+        invalid_pane protocol error. Radii larger than half the shorter side
+        are reduced to it.
+      </description>
+      <arg name="x" type="fixed"/>
+      <arg name="y" type="fixed"/>
+      <arg name="width" type="fixed"/>
+      <arg name="height" type="fixed"/>
+      <arg name="radius_top_left" type="fixed"/>
+      <arg name="radius_top_right" type="fixed"/>
+      <arg name="radius_bottom_right" type="fixed"/>
+      <arg name="radius_bottom_left" type="fixed"/>
+    </request>
+  </interface>
+</protocol>

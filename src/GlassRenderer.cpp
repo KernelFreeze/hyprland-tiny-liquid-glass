@@ -9,6 +9,7 @@
 #include <hyprland/src/render/OpenGL.hpp>
 #include <hyprland/src/render/Renderer.hpp>
 
+#include "GlassDamage.hpp"
 #include "Globals.hpp"
 #include "Shaders.hpp"
 
@@ -59,7 +60,7 @@ namespace {
             return nullptr;
 
         auto glass = compile(Shaders::GLASS_VERT, Shaders::GLASS_FRAG,
-                             {"captureOrigin", "captureSize", "boxPos", "boxSize", "radius", "bezelWidth", "bezelProfile", "thickness", "ior", "dispersion", "saturation",
+                             {"captureOrigin", "captureSize", "boxPos", "boxSize", "radii", "bezelWidth", "bezelProfile", "thickness", "ior", "dispersion", "saturation",
                               "tint", "rimStrength", "rimWidth", "light", "fresnel", "alpha"});
         auto down  = compile(Shaders::KAWASE_VERT, Shaders::KAWASE_DOWN_FRAG, {"uvOffset", "uvScale", "halfpixel"});
         auto up    = compile(Shaders::KAWASE_VERT, Shaders::KAWASE_UP_FRAG, {"halfpixel"});
@@ -73,14 +74,6 @@ namespace {
 
         g_programs = SPrograms{.glass = std::move(*glass), .down = std::move(*down), .up = std::move(*up)};
         return &*g_programs;
-    }
-
-    int blurPasses() {
-        return std::clamp<int>(config.blurPasses->value(), 1, 8);
-    }
-
-    float blurOffset() {
-        return std::max(0.F, sc<float>(config.blurSize->value()));
     }
 
     void drawQuad(const SProgram& program) {
@@ -102,9 +95,9 @@ namespace {
     // dual Kawase and returns the result, the size of `capture`. Unlike
     // Hyprland's blur it adds no noise, contrast or brightness changes:
     // those belong to the glass shader.
-    SP<Render::ITexture> blurCapture(SPrograms& progs, const SP<Render::ITexture>& source, const CBox& capture, SGlassBuffers& buffers) {
-        const int passes = blurPasses();
-        const auto offset = blurOffset();
+    SP<Render::ITexture> blurCapture(SPrograms& progs, const SP<Render::ITexture>& source, const CBox& capture, const SBlurParams& blur, SGlassBuffers& buffers) {
+        const int   passes = blur.passes;
+        const float offset = blur.offset;
 
         auto&     levels = buffers.levels;
         levels.resize(passes + 1);
@@ -157,11 +150,43 @@ namespace {
     }
 }
 
-int LiquidGlass::blurReach() {
+SGlassStyle LiquidGlass::configStyle() {
+    return SGlassStyle{
+        .bezelWidth   = sc<float>(config.bezelWidth->value()),
+        .bezelProfile = sc<float>(config.bezelProfile->value()),
+        .thickness    = sc<float>(config.thickness->value()),
+        .ior          = sc<float>(config.ior->value()),
+        .dispersion   = sc<float>(config.dispersion->value()),
+        .saturation   = sc<float>(config.saturation->value()),
+        .tint         = CHyprColor{sc<uint64_t>(config.tint->value())},
+        .rimStrength  = sc<float>(config.rimStrength->value()),
+        .rimWidth     = sc<float>(config.rimWidth->value()),
+        .lightAngle   = sc<float>(config.lightAngle->value()),
+        .fresnel      = sc<float>(config.fresnel->value()),
+    };
+}
+
+SBlurParams LiquidGlass::blurParams(const SGlassStyle& style, float scale) {
+    if (!style.blurSigma)
+        return {.passes = std::clamp<int>(config.blurPasses->value(), 1, 8), .offset = std::max(0.F, sc<float>(config.blurSize->value()))};
+
+    // A Gaussian is close to zero three sigmas out, so the chain has to reach
+    // that far. Use the fewest passes that get there without spreading taps
+    // more than MAX_OFFSET texels apart, beyond which they skip over detail
+    // and the blur turns blotchy.
+    constexpr float MAX_OFFSET = 4.F;
+    const float     reach      = 3.F * std::max(0.F, *style.blurSigma) * scale;
+    int             passes     = 1;
+    while (passes < 8 && 2.F * MAX_OFFSET * sc<float>((1 << passes) - 1) < reach) {
+        ++passes;
+    }
+    return {.passes = passes, .offset = reach / (2.F * sc<float>((1 << passes) - 1))};
+}
+
+int LiquidGlass::blurReach(const SBlurParams& blur) {
     // Each down and up pass spreads taps by `offset` texels of a level that
     // is 2^i times coarser, the same bound Hyprland uses for its own blur.
-    const int passes = blurPasses();
-    return sc<int>(std::ceil(2.F * std::max(blurOffset(), 1.F) * sc<float>((1 << passes) - 1))) + 2;
+    return sc<int>(std::ceil(2.F * std::max(blur.offset, 1.F) * sc<float>((1 << blur.passes) - 1))) + 2;
 }
 
 void LiquidGlass::renderGlass(Render::CRenderContext& ctx, const SGlassDrawData& data) {
@@ -191,24 +216,35 @@ void LiquidGlass::renderGlass(Render::CRenderContext& ctx, const SGlassDrawData&
     if (!source || source->m_size.x < 1 || source->m_size.y < 1)
         return;
 
-    const CBox capture = box.copy().expand(blurReach()).intersection(CBox{{}, source->m_size}).round();
+    const auto blur    = blurParams(data.style, scale);
+    const CBox capture = box.copy().expand(blurReach(blur)).intersection(CBox{{}, source->m_size}).round();
     if (capture.w < 1 || capture.h < 1)
         return;
 
+    // Pixels outside the frame's damage hold the last frame's output, or
+    // nothing at all inside a backdrop scope, so a glass that reads them
+    // refracts garbage. expandGlassDamage() keeps that from happening as far
+    // as it can predict; when it could not, redraw the whole glass next
+    // frame. Only once in a row: a glass that is never fully damaged, for
+    // example because part of it is off the render target, would otherwise
+    // keep the monitor rendering.
+    const bool partial = !CRegion{capture}.subtract(ctx.m_data.damage).empty();
+    if (partial && !data.buffers->redrawRequested)
+        redamageNextFrame(monitor, capture);
+    data.buffers->redrawRequested = partial;
+
     const bool blendWasEnabled = g_pHyprOpenGL->blendEnabled();
-    const auto blurred         = blurCapture(*progs, source, capture, *data.buffers);
+    const auto blurred         = blurCapture(*progs, source, capture, blur, *data.buffers);
     if (!blurred) {
         g_pHyprOpenGL->blend(blendWasEnabled);
         return;
     }
 
-    const auto& cfg     = config;
-    const auto  tintRaw = CHyprColor{sc<uint64_t>(cfg.tint->value())};
+    const auto& style = data.style;
     // Convert the tint into the render target's color space, as Hyprland
     // does for its own solid colors.
-    const auto  tint     = g_pHyprRenderer->getConvertedColor(ctx, CHyprColor{sc<float>(tintRaw.r), sc<float>(tintRaw.g), sc<float>(tintRaw.b), 1.F});
-    const float angle    = sc<float>(cfg.lightAngle->value()) * sc<float>(M_PI) / 180.F;
-    const float radius   = data.rounding * scale;
+    const auto  tint     = g_pHyprRenderer->getConvertedColor(ctx, CHyprColor{sc<float>(style.tint.r), sc<float>(style.tint.g), sc<float>(style.tint.b), 1.F});
+    const float angle    = style.lightAngle * sc<float>(M_PI) / 180.F;
     const auto  glMatrix = g_pHyprRenderer->projectBoxToTarget(ctx, box);
     const auto& glass    = progs->glass;
 
@@ -219,18 +255,18 @@ void LiquidGlass::renderGlass(Render::CRenderContext& ctx, const SGlassDrawData&
     glUniform2f(glass["captureSize"], sc<float>(capture.w), sc<float>(capture.h));
     glUniform2f(glass["boxPos"], sc<float>(box.x), sc<float>(box.y));
     glUniform2f(glass["boxSize"], sc<float>(box.w), sc<float>(box.h));
-    glUniform1f(glass["radius"], radius);
-    glUniform1f(glass["bezelWidth"], sc<float>(cfg.bezelWidth->value()) * scale);
-    glUniform1f(glass["bezelProfile"], std::max(1.01F, sc<float>(cfg.bezelProfile->value())));
-    glUniform1f(glass["thickness"], sc<float>(cfg.thickness->value()) * scale);
-    glUniform1f(glass["ior"], std::max(1.F, sc<float>(cfg.ior->value())));
-    glUniform1f(glass["dispersion"], sc<float>(cfg.dispersion->value()));
-    glUniform1f(glass["saturation"], sc<float>(cfg.saturation->value()));
-    glUniform4f(glass["tint"], tint.r, tint.g, tint.b, tintRaw.a);
-    glUniform1f(glass["rimStrength"], sc<float>(cfg.rimStrength->value()));
-    glUniform1f(glass["rimWidth"], sc<float>(cfg.rimWidth->value()) * scale);
+    glUniform4f(glass["radii"], data.radii[0] * scale, data.radii[1] * scale, data.radii[2] * scale, data.radii[3] * scale);
+    glUniform1f(glass["bezelWidth"], std::max(0.F, style.bezelWidth) * scale);
+    glUniform1f(glass["bezelProfile"], std::max(1.01F, style.bezelProfile));
+    glUniform1f(glass["thickness"], style.thickness * scale);
+    glUniform1f(glass["ior"], std::max(1.F, style.ior));
+    glUniform1f(glass["dispersion"], style.dispersion);
+    glUniform1f(glass["saturation"], style.saturation);
+    glUniform4f(glass["tint"], tint.r, tint.g, tint.b, std::clamp(sc<float>(style.tint.a), 0.F, 1.F));
+    glUniform1f(glass["rimStrength"], style.rimStrength);
+    glUniform1f(glass["rimWidth"], std::max(0.F, style.rimWidth) * scale);
     glUniform2f(glass["light"], std::cos(angle), std::sin(angle));
-    glUniform1f(glass["fresnel"], sc<float>(cfg.fresnel->value()));
+    glUniform1f(glass["fresnel"], std::clamp(style.fresnel, 0.F, 1.F));
     glUniform1f(glass["alpha"], std::clamp(data.alpha, 0.F, 1.F));
 
     bindLinear(blurred);
